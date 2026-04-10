@@ -1,13 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 
-const STORAGE_KEY = 'smart_task_manager_v1'
-
-function loadTasks() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : []
-  } catch { return [] }
-}
+const API = '/api/tasks'
 
 function fmtTime(ts) {
   const d = new Date(ts)
@@ -32,7 +25,7 @@ function Header() {
   )
 }
 
-function TaskInput({ onAdd }) {
+function TaskInput({ onAdd, loading }) {
   const [text, setText] = useState('')
   const inputRef = useRef(null)
 
@@ -40,7 +33,7 @@ function TaskInput({ onAdd }) {
 
   function handleAdd() {
     const trimmed = text.trim()
-    if (!trimmed) return
+    if (!trimmed || loading) return
     onAdd(trimmed)
     setText('')
   }
@@ -58,7 +51,8 @@ function TaskInput({ onAdd }) {
       />
       <button
         onClick={handleAdd}
-        className="text-sm font-medium bg-gray-900 text-white rounded-lg px-4 py-2 hover:bg-gray-700 active:scale-95 transition-all whitespace-nowrap"
+        disabled={loading}
+        className="text-sm font-medium bg-gray-900 text-white rounded-lg px-4 py-2 hover:bg-gray-700 active:scale-95 transition-all whitespace-nowrap disabled:opacity-50"
       >
         Add task
       </button>
@@ -93,9 +87,8 @@ function FilterBar({ filter, setFilter, counts }) {
 function TaskItem({ task, onToggle, onDelete }) {
   return (
     <div className="group flex items-center gap-3 px-4 py-3 border-b border-gray-100 last:border-none hover:bg-gray-50 transition-colors">
-      {/* Checkbox */}
       <button
-        onClick={() => onToggle(task.id)}
+        onClick={() => onToggle(task.id, !task.completed)}
         className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${task.completed
             ? 'bg-gray-900 border-gray-900'
             : 'border-gray-300 hover:border-gray-500'
@@ -108,18 +101,15 @@ function TaskItem({ task, onToggle, onDelete }) {
         )}
       </button>
 
-      {/* Task text */}
       <span className={`flex-1 text-sm leading-snug transition-all ${task.completed ? 'line-through text-gray-300' : 'text-gray-800'
         }`}>
         {task.text}
       </span>
 
-      {/* Timestamp */}
       <span className="text-[11px] text-gray-300 font-mono flex-shrink-0">
-        {fmtTime(task.createdAt)}
+        {fmtTime(task.created_at)}
       </span>
 
-      {/* Delete button */}
       <button
         onClick={() => onDelete(task.id)}
         className="w-6 h-6 rounded flex items-center justify-center text-gray-300 opacity-0 group-hover:opacity-100 hover:bg-red-50 hover:text-red-400 transition-all"
@@ -133,13 +123,12 @@ function TaskItem({ task, onToggle, onDelete }) {
   )
 }
 
-function TaskList({ tasks, onToggle, onDelete }) {
+function TaskList({ tasks, onToggle, onDelete, loading }) {
+  if (loading) {
+    return <div className="text-center py-16 text-gray-300 text-sm">Loading tasks...</div>
+  }
   if (tasks.length === 0) {
-    return (
-      <div className="text-center py-16 text-gray-300 text-sm">
-        No tasks yet. Add one above 👆
-      </div>
-    )
+    return <div className="text-center py-16 text-gray-300 text-sm">No tasks yet. Add one above 👆</div>
   }
   return (
     <div>
@@ -156,7 +145,7 @@ function Footer({ tasks, onClearCompleted }) {
   return (
     <div className="flex justify-between items-center px-4 py-3 bg-gray-50 border-t border-gray-100">
       <span className="text-xs text-gray-400">
-        {active === 0 ? 'All done! 🎉' : `${active} task${active !== 1 ? 's' : ''} remaining`}
+        {active === 0 && tasks.length > 0 ? 'All done! 🎉' : `${active} task${active !== 1 ? 's' : ''} remaining`}
       </span>
       <button
         onClick={onClearCompleted}
@@ -170,32 +159,77 @@ function Footer({ tasks, onClearCompleted }) {
 }
 
 export default function App() {
-  const [tasks, setTasks] = useState(() => loadTasks())
+  const [tasks, setTasks] = useState([])
   const [filter, setFilter] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
-  useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)) } catch { }
-  }, [tasks])
+  useEffect(() => { fetchTasks() }, [])
 
-  function addTask(text) {
-    setTasks(prev => [{
-      id: Date.now() + Math.random(),
-      text,
-      completed: false,
-      createdAt: Date.now()
-    }, ...prev])
+  async function fetchTasks() {
+    try {
+      setLoading(true)
+      const res = await fetch(API)
+      if (!res.ok) throw new Error('Failed to fetch')
+      const data = await res.json()
+      setTasks(data)
+      setError(null)
+    } catch (err) {
+      setError('Could not load tasks. Check your connection.')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  function toggleTask(id) {
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: !t.completed } : t))
+  async function addTask(text) {
+    try {
+      const res = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      })
+      if (!res.ok) throw new Error('Failed to add')
+      const newTask = await res.json()
+      setTasks(prev => [newTask, ...prev])
+    } catch { setError('Could not add task.') }
   }
 
-  function deleteTask(id) {
+  async function toggleTask(id, completed) {
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, completed } : t))
+    try {
+      const res = await fetch(API, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, completed })
+      })
+      if (!res.ok) throw new Error('Failed to update')
+    } catch {
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: !completed } : t))
+    }
+  }
+
+  async function deleteTask(id) {
     setTasks(prev => prev.filter(t => t.id !== id))
+    try {
+      const res = await fetch(API, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      })
+      if (!res.ok) throw new Error('Failed to delete')
+    } catch { fetchTasks() }
   }
 
-  function clearCompleted() {
+  async function clearCompleted() {
     setTasks(prev => prev.filter(t => !t.completed))
+    try {
+      const res = await fetch(API, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clearCompleted: true })
+      })
+      if (!res.ok) throw new Error('Failed to clear')
+    } catch { fetchTasks() }
   }
 
   const filtered = tasks.filter(t => {
@@ -214,10 +248,15 @@ export default function App() {
     <div className="min-h-screen bg-gray-50 px-4 py-12">
       <div className="max-w-lg mx-auto">
         <Header />
+        {error && (
+          <div className="mb-4 text-xs text-red-400 bg-red-50 border border-red-100 rounded-lg px-4 py-3 text-center">
+            {error}
+          </div>
+        )}
         <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
-          <TaskInput onAdd={addTask} />
+          <TaskInput onAdd={addTask} loading={loading} />
           <FilterBar filter={filter} setFilter={setFilter} counts={counts} />
-          <TaskList tasks={filtered} onToggle={toggleTask} onDelete={deleteTask} />
+          <TaskList tasks={filtered} onToggle={toggleTask} onDelete={deleteTask} loading={loading} />
           <Footer tasks={tasks} onClearCompleted={clearCompleted} />
         </div>
       </div>
