@@ -31,11 +31,13 @@ function fmtTime(ts) {
 // Format due date for display
 function fmtDueDate(dateStr) {
   if (!dateStr) return null
-  const due = new Date(dateStr + 'T00:00:00')
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
+  // Normalise — DB may return full ISO timestamp or just YYYY-MM-DD
+  const datePart = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null
+  const due = new Date(datePart + 'T00:00:00')
+  if (isNaN(due.getTime())) return null
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
   const dueDay = new Date(due.getFullYear(), due.getMonth(), due.getDate())
   const diffDays = Math.round((dueDay - today) / (1000 * 60 * 60 * 24))
 
@@ -267,8 +269,8 @@ function FilterBar({ filter, setFilter, counts }) {
           key={f.key}
           onClick={() => setFilter(f.key)}
           className={`text-xs font-medium px-3 py-1.5 rounded-full transition-all ${filter === f.key
-            ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border border-gray-200 text-gray-900 shadow-sm'
-            : 'dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
+              ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border border-gray-200 text-gray-900 shadow-sm'
+              : 'dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
             }`}
         >
           {f.label}
@@ -344,8 +346,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
         <button
           onClick={() => onToggle(task.id, !task.completed)}
           className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${task.completed
-            ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
-            : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
+              ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
+              : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
             }`}
         >
           {task.completed && (
@@ -372,8 +374,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
             onDoubleClick={handleStartEdit}
             title={task.completed ? '' : 'Double-click to edit'}
             className={`flex-1 text-sm leading-snug transition-all select-none ${task.completed
-              ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
-              : 'dark:text-gray-200 text-gray-800 cursor-text'
+                ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
+                : 'dark:text-gray-200 text-gray-800 cursor-text'
               }`}
           >
             {task.text}
@@ -581,7 +583,7 @@ export default function App() {
       const res = await fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, due_date: dueDate })
+        body: JSON.stringify({ text, due_date: dueDate || null })
       })
       if (!res.ok) throw new Error('Failed to add')
       const newTask = await res.json()
@@ -648,7 +650,9 @@ export default function App() {
   // Check if a task is overdue
   function isOverdue(task) {
     if (!task.due_date || task.completed) return false
-    const due = new Date(task.due_date + 'T00:00:00')
+    const datePart = task.due_date.includes('T') ? task.due_date.split('T')[0] : task.due_date
+    const due = new Date(datePart + 'T00:00:00')
+    if (isNaN(due.getTime())) return false
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     return due < today
