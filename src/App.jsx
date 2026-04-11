@@ -19,6 +19,18 @@ import { CSS } from '@dnd-kit/utilities'
 
 const API = '/api/tasks'
 
+// ── Categories ──────────────────────────────────────────────────
+export const CATEGORIES = [
+  { key: 'work', label: 'Work', light: 'bg-violet-50 text-violet-600 border-violet-200', dark: 'dark:bg-violet-900/20 dark:text-violet-400 dark:border-violet-800/40' },
+  { key: 'school', label: 'School', light: 'bg-sky-50 text-sky-600 border-sky-200', dark: 'dark:bg-sky-900/20 dark:text-sky-400 dark:border-sky-800/40' },
+  { key: 'personal', label: 'Personal', light: 'bg-emerald-50 text-emerald-600 border-emerald-200', dark: 'dark:bg-emerald-900/20 dark:text-emerald-400 dark:border-emerald-800/40' },
+  { key: 'other', label: 'Other', light: 'bg-orange-50 text-orange-500 border-orange-200', dark: 'dark:bg-orange-900/20 dark:text-orange-400 dark:border-orange-800/40' },
+]
+
+function getCat(key) {
+  return CATEGORIES.find(c => c.key === key) || null
+}
+
 function fmtTime(ts) {
   const d = new Date(ts)
   const now = new Date()
@@ -31,7 +43,6 @@ function fmtTime(ts) {
 // Format due date for display
 function fmtDueDate(dateStr) {
   if (!dateStr) return null
-  // Normalise — DB may return full ISO timestamp or just YYYY-MM-DD
   const datePart = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null
   const due = new Date(datePart + 'T00:00:00')
@@ -51,7 +62,6 @@ function fmtDueDate(dateStr) {
   }
 }
 
-// Today's date in YYYY-MM-DD for min attribute
 function todayStr() {
   return new Date().toISOString().split('T')[0]
 }
@@ -144,6 +154,50 @@ function DueDateBadge({ dateStr, completed, onClear }) {
   )
 }
 
+// ── Category Badge ──────────────────────────────────────────────
+function CategoryBadge({ categoryKey, completed, onClear }) {
+  const cat = getCat(categoryKey)
+  if (!cat) return null
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded border whitespace-nowrap
+      ${completed ? 'opacity-40' : ''}
+      ${cat.light} ${cat.dark}`}>
+      {cat.label}
+      {!completed && onClear && (
+        <button
+          onClick={e => { e.stopPropagation(); onClear() }}
+          className="ml-0.5 hover:opacity-70 transition-opacity"
+          title="Remove category"
+        >
+          <XSmallIcon />
+        </button>
+      )}
+    </span>
+  )
+}
+
+// ── Category Picker (pill buttons) ─────────────────────────────
+function CategoryPicker({ value, onChange }) {
+  return (
+    <div className="flex items-center gap-1 flex-wrap">
+      {CATEGORIES.map(cat => (
+        <button
+          key={cat.key}
+          type="button"
+          onClick={() => onChange(value === cat.key ? null : cat.key)}
+          className={`text-[11px] font-medium px-2 py-0.5 rounded-full border transition-all
+            ${value === cat.key
+              ? `${cat.light} ${cat.dark}`
+              : 'border-gray-200 text-gray-400 hover:text-gray-600 dark:border-gray-600 dark:text-gray-500 dark:hover:text-gray-300'
+            }`}
+        >
+          {cat.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 // ── Header ──────────────────────────────────────────────────────
 function Header({ dark, onToggleDark }) {
   return (
@@ -175,6 +229,7 @@ function TaskInput({ onAdd, loading }) {
   const [text, setText] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [showDate, setShowDate] = useState(false)
+  const [category, setCategory] = useState(null)
   const inputRef = useRef(null)
 
   useEffect(() => { inputRef.current?.focus() }, [])
@@ -182,10 +237,11 @@ function TaskInput({ onAdd, loading }) {
   function handleAdd() {
     const trimmed = text.trim()
     if (!trimmed || loading) return
-    onAdd(trimmed, dueDate || null)
+    onAdd(trimmed, dueDate || null, category || null)
     setText('')
     setDueDate('')
     setShowDate(false)
+    setCategory(null)
   }
 
   return (
@@ -214,8 +270,15 @@ function TaskInput({ onAdd, loading }) {
         </button>
       </div>
 
-      {/* Optional due date row */}
-      <div className="flex items-center gap-2 px-4 pb-3">
+      {/* Category + due date row */}
+      <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+        {/* Category picker */}
+        <CategoryPicker value={category} onChange={setCategory} />
+
+        {/* Divider */}
+        <span className="text-gray-200 dark:text-gray-700 select-none">|</span>
+
+        {/* Due date toggle */}
         <button
           onClick={() => setShowDate(s => !s)}
           className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border transition-all
@@ -255,36 +318,65 @@ function TaskInput({ onAdd, loading }) {
 }
 
 // ── Filter Bar ──────────────────────────────────────────────────
-function FilterBar({ filter, setFilter, counts }) {
-  const filters = [
+function FilterBar({ filter, setFilter, catFilter, setCatFilter, counts }) {
+  const statusFilters = [
     { key: 'all', label: `All (${counts.all})` },
     { key: 'active', label: `Active (${counts.active})` },
     { key: 'completed', label: `Done (${counts.completed})` },
     { key: 'overdue', label: `Overdue (${counts.overdue})` },
   ]
   return (
-    <div className="flex flex-wrap gap-1 px-4 py-2.5 border-b dark:border-gray-700 dark:bg-gray-800 border-gray-100 bg-gray-50">
-      {filters.map(f => (
-        <button
-          key={f.key}
-          onClick={() => setFilter(f.key)}
-          className={`text-xs font-medium px-3 py-1.5 rounded-full transition-all ${filter === f.key
+    <div className="border-b dark:border-gray-700 dark:bg-gray-800 border-gray-100 bg-gray-50">
+      {/* Status row */}
+      <div className="flex flex-wrap gap-1 px-4 pt-2.5 pb-1.5">
+        {statusFilters.map(f => (
+          <button
+            key={f.key}
+            onClick={() => setFilter(f.key)}
+            className={`text-xs font-medium px-3 py-1.5 rounded-full transition-all ${filter === f.key
               ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border border-gray-200 text-gray-900 shadow-sm'
               : 'dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
+              }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Category row */}
+      <div className="flex flex-wrap gap-1 px-4 pb-2.5">
+        <button
+          onClick={() => setCatFilter(null)}
+          className={`text-xs font-medium px-3 py-1 rounded-full border transition-all ${catFilter === null
+            ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border-gray-200 text-gray-900 shadow-sm'
+            : 'border-transparent dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
             }`}
         >
-          {f.label}
+          All categories
         </button>
-      ))}
+        {CATEGORIES.map(cat => (
+          <button
+            key={cat.key}
+            onClick={() => setCatFilter(catFilter === cat.key ? null : cat.key)}
+            className={`text-xs font-medium px-3 py-1 rounded-full border transition-all ${catFilter === cat.key
+              ? `${cat.light} ${cat.dark}`
+              : 'border-transparent dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
+              }`}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
 
 // ── Sortable Task Item ──────────────────────────────────────────
-function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
+function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate, onSetCategory }) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(task.text)
   const [showDatePicker, setShowDatePicker] = useState(false)
+  const [showCatPicker, setShowCatPicker] = useState(false)
   const editRef = useRef(null)
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id })
@@ -346,8 +438,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
         <button
           onClick={() => onToggle(task.id, !task.completed)}
           className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${task.completed
-              ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
-              : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
+            ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
+            : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
             }`}
         >
           {task.completed && (
@@ -374,8 +466,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
             onDoubleClick={handleStartEdit}
             title={task.completed ? '' : 'Double-click to edit'}
             className={`flex-1 text-sm leading-snug transition-all select-none ${task.completed
-                ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
-                : 'dark:text-gray-200 text-gray-800 cursor-text'
+              ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
+              : 'dark:text-gray-200 text-gray-800 cursor-text'
               }`}
           >
             {task.text}
@@ -389,10 +481,25 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
               {fmtTime(task.created_at)}
             </span>
 
+            {/* Category toggle button */}
+            {!task.completed && (
+              <button
+                onClick={() => { setShowCatPicker(s => !s); setShowDatePicker(false) }}
+                className={`w-6 h-6 rounded flex items-center justify-center transition-all text-[10px] font-bold
+                  ${showCatPicker || task.category
+                    ? 'opacity-100 dark:text-blue-400 text-blue-400'
+                    : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:text-blue-400 text-gray-300 hover:text-blue-400'
+                  }`}
+                title={task.category ? 'Change category' : 'Set category'}
+              >
+                #
+              </button>
+            )}
+
             {/* Add/edit due date button */}
             {!task.completed && (
               <button
-                onClick={() => setShowDatePicker(s => !s)}
+                onClick={() => { setShowDatePicker(s => !s); setShowCatPicker(false) }}
                 className={`w-6 h-6 rounded flex items-center justify-center transition-all
                   ${showDatePicker || task.due_date
                     ? 'opacity-100 dark:text-blue-400 text-blue-400'
@@ -454,9 +561,18 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
         )}
       </div>
 
-      {/* Due date badge + inline date picker row */}
-      <div className="flex items-center gap-2 pl-10 pr-3 pb-2.5 min-h-[24px]">
-        {/* Badge */}
+      {/* Badges + inline pickers row */}
+      <div className="flex flex-wrap items-center gap-2 pl-10 pr-3 pb-2.5 min-h-[24px]">
+        {/* Category badge */}
+        {task.category && (
+          <CategoryBadge
+            categoryKey={task.category}
+            completed={task.completed}
+            onClear={() => onSetCategory(task.id, null)}
+          />
+        )}
+
+        {/* Due date badge */}
         {task.due_date && (
           <DueDateBadge
             dateStr={task.due_date}
@@ -465,16 +581,33 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
           />
         )}
 
-        {/* Inline date picker — shown when calendar icon clicked */}
+        {/* Inline category picker */}
+        {showCatPicker && !task.completed && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <CategoryPicker
+              value={task.category}
+              onChange={key => {
+                onSetCategory(task.id, key)
+                if (key) setShowCatPicker(false)
+              }}
+            />
+            <button
+              onClick={() => setShowCatPicker(false)}
+              className="text-xs dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-600"
+            >
+              Done
+            </button>
+          </div>
+        )}
+
+        {/* Inline date picker */}
         {showDatePicker && !task.completed && (
           <div className="flex items-center gap-2">
             <input
               type="date"
               defaultValue={task.due_date || ''}
               min={todayStr()}
-              onChange={e => {
-                onSetDueDate(task.id, e.target.value || null)
-              }}
+              onChange={e => { onSetDueDate(task.id, e.target.value || null) }}
               className="text-xs rounded-lg px-2 py-0.5 outline-none border transition-colors
                 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200
                 bg-white border-gray-200 text-gray-700 focus:border-gray-400"
@@ -493,7 +626,7 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
 }
 
 // ── Task List with DnD ──────────────────────────────────────────
-function TaskList({ tasks, onToggle, onDelete, onEdit, onReorder, onSetDueDate, loading }) {
+function TaskList({ tasks, onToggle, onDelete, onEdit, onReorder, onSetDueDate, onSetCategory, loading }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
@@ -522,7 +655,9 @@ function TaskList({ tasks, onToggle, onDelete, onEdit, onReorder, onSetDueDate, 
               onToggle={onToggle}
               onDelete={onDelete}
               onEdit={onEdit}
+              onReorder={onReorder}
               onSetDueDate={onSetDueDate}
+              onSetCategory={onSetCategory}
             />
           ))}
         </div>
@@ -561,6 +696,7 @@ function Footer({ tasks, onClearCompleted }) {
 export default function App() {
   const [tasks, setTasks] = useState([])
   const [filter, setFilter] = useState('all')
+  const [catFilter, setCatFilter] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [dark, setDark] = useDarkMode()
@@ -578,12 +714,12 @@ export default function App() {
     finally { setLoading(false) }
   }
 
-  async function addTask(text, dueDate) {
+  async function addTask(text, dueDate, category) {
     try {
       const res = await fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, due_date: dueDate || null })
+        body: JSON.stringify({ text, due_date: dueDate || null, category: category || null })
       })
       if (!res.ok) throw new Error('Failed to add')
       const newTask = await res.json()
@@ -631,6 +767,18 @@ export default function App() {
     } catch { fetchTasks() }
   }
 
+  async function setCategory(id, category) {
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, category } : t))
+    try {
+      const res = await fetch(API, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, category })
+      })
+      if (!res.ok) throw new Error()
+    } catch { fetchTasks() }
+  }
+
   async function reorderTasks(reordered) {
     setTasks(reordered)
     try {
@@ -647,7 +795,6 @@ export default function App() {
     } catch { fetchTasks() }
   }
 
-  // Check if a task is overdue
   function isOverdue(task) {
     if (!task.due_date || task.completed) return false
     const datePart = task.due_date.includes('T') ? task.due_date.split('T')[0] : task.due_date
@@ -659,17 +806,20 @@ export default function App() {
   }
 
   const filtered = tasks.filter(t => {
-    if (filter === 'active') return !t.completed
-    if (filter === 'completed') return t.completed
-    if (filter === 'overdue') return isOverdue(t)
-    return true
+    const matchStatus =
+      filter === 'active' ? !t.completed :
+        filter === 'completed' ? t.completed :
+          filter === 'overdue' ? isOverdue(t) :
+            true
+    const matchCat = catFilter === null || t.category === catFilter
+    return matchStatus && matchCat
   })
 
   const counts = {
-    all: tasks.length,
-    active: tasks.filter(t => !t.completed).length,
-    completed: tasks.filter(t => t.completed).length,
-    overdue: tasks.filter(t => isOverdue(t)).length,
+    all: tasks.filter(t => catFilter === null || t.category === catFilter).length,
+    active: tasks.filter(t => !t.completed && (catFilter === null || t.category === catFilter)).length,
+    completed: tasks.filter(t => t.completed && (catFilter === null || t.category === catFilter)).length,
+    overdue: tasks.filter(t => isOverdue(t) && (catFilter === null || t.category === catFilter)).length,
   }
 
   return (
@@ -686,7 +836,11 @@ export default function App() {
         <div className="border rounded-2xl overflow-hidden shadow-sm transition-colors
           dark:bg-gray-800 dark:border-gray-700 bg-white border-gray-200">
           <TaskInput onAdd={addTask} loading={loading} />
-          <FilterBar filter={filter} setFilter={setFilter} counts={counts} />
+          <FilterBar
+            filter={filter} setFilter={setFilter}
+            catFilter={catFilter} setCatFilter={setCatFilter}
+            counts={counts}
+          />
           <TaskList
             tasks={filtered}
             onToggle={toggleTask}
@@ -694,6 +848,7 @@ export default function App() {
             onEdit={editTask}
             onReorder={reorderTasks}
             onSetDueDate={setDueDate}
+            onSetCategory={setCategory}
             loading={loading}
           />
           <Footer tasks={tasks} onClearCompleted={clearCompleted} />

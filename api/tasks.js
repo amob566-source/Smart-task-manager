@@ -14,12 +14,14 @@ async function initDB() {
       completed BOOLEAN DEFAULT FALSE,
       created_at TIMESTAMP DEFAULT NOW(),
       sort_order INTEGER DEFAULT 0,
-      due_date DATE DEFAULT NULL
+      due_date DATE DEFAULT NULL,
+      category VARCHAR(50) DEFAULT NULL
     )
   `)
     // Add columns if upgrading from older schema
     await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0`)
     await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date DATE DEFAULT NULL`)
+    await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS category VARCHAR(50) DEFAULT NULL`)
 }
 
 export default async function handler(req, res) {
@@ -42,14 +44,14 @@ export default async function handler(req, res) {
 
         // POST — create a new task
         if (req.method === 'POST') {
-            const { text, due_date } = req.body
+            const { text, due_date, category } = req.body
             if (!text || !text.trim()) {
                 return res.status(400).json({ error: 'Task text is required' })
             }
             await pool.query('UPDATE tasks SET sort_order = sort_order + 1')
             const result = await pool.query(
-                'INSERT INTO tasks (text, sort_order, due_date) VALUES ($1, 0, $2) RETURNING *',
-                [text.trim(), due_date || null]
+                'INSERT INTO tasks (text, sort_order, due_date, category) VALUES ($1, 0, $2, $3) RETURNING *',
+                [text.trim(), due_date || null, category || null]
             )
             return res.status(201).json(result.rows[0])
         }
@@ -64,9 +66,9 @@ export default async function handler(req, res) {
             return res.status(200).json(result.rows[0])
         }
 
-        // PUT — edit text, set due date, or reorder
+        // PUT — edit text, set due date, set category, or reorder
         if (req.method === 'PUT') {
-            const { id, text, due_date, orderedIds } = req.body
+            const { id, text, due_date, category, orderedIds } = req.body
 
             // Bulk reorder
             if (orderedIds && Array.isArray(orderedIds)) {
@@ -76,6 +78,15 @@ export default async function handler(req, res) {
                     )
                 )
                 return res.status(200).json({ message: 'Order updated' })
+            }
+
+            // Set / clear category
+            if ('category' in req.body && !text && !('due_date' in req.body)) {
+                const result = await pool.query(
+                    'UPDATE tasks SET category = $1 WHERE id = $2 RETURNING *',
+                    [category || null, id]
+                )
+                return res.status(200).json(result.rows[0])
             }
 
             // Set / clear due date
