@@ -13,6 +13,20 @@ import { CSS } from '@dnd-kit/utilities'
 
 const API = '/api/tasks'
 const CAT_API = '/api/categories'
+const AUTH_API = '/api/auth'
+
+// Attach JWT token to every request automatically
+function authFetch(url, options = {}) {
+  const token = localStorage.getItem('stm_token')
+  return fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
+  })
+}
 
 // ── Color palette ────────────────────────────────────────────────
 export const COLOR_OPTIONS = [
@@ -198,7 +212,7 @@ function ManageCategoriesModal({ categories, onAdd, onDelete, onClose }) {
 }
 
 // ── Sidebar ───────────────────────────────────────────────────────
-function Sidebar({ dark, onToggleDark, filter, setFilter, catFilter, setCatFilter, counts, categories, tasks, onOpenCatMgr, isOpen, onClose }) {
+function Sidebar({ dark, onToggleDark, filter, setFilter, catFilter, setCatFilter, counts, categories, tasks, onOpenCatMgr, isOpen, onClose, user, onLogout }) {
   const overdueCount = counts.overdue
 
   const statusItems = [
@@ -328,12 +342,38 @@ function Sidebar({ dark, onToggleDark, filter, setFilter, catFilter, setCatFilte
           )}
         </nav>
 
-        {/* Bottom: manage + hint */}
-        <div className="px-5 py-4 border-t dark:border-gray-800 border-gray-200">
+        {/* Bottom: manage categories + user info + logout */}
+        <div className="px-4 py-4 border-t dark:border-gray-800 border-gray-200 space-y-1">
           <button onClick={onOpenCatMgr}
             className="w-full text-xs font-medium flex items-center gap-2 px-3 py-2 rounded-lg transition-colors dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300 text-gray-400 hover:bg-white hover:text-gray-600 hover:shadow-sm">
             <TagIcon /> Manage categories
           </button>
+
+          {/* User info + logout */}
+          {user && (
+            <div className="mt-2 pt-3 border-t dark:border-gray-800 border-gray-200">
+              <div className="flex items-center gap-2.5 px-2 mb-2">
+                <div className="w-7 h-7 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
+                  <span className="text-[11px] font-semibold dark:text-gray-300 text-gray-600">
+                    {user.name.charAt(0).toUpperCase()}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium truncate dark:text-gray-300 text-gray-700">{user.name}</p>
+                  <p className="text-[11px] truncate dark:text-gray-600 text-gray-400">{user.email}</p>
+                </div>
+              </div>
+              <button onClick={onLogout}
+                className="w-full text-xs font-medium flex items-center gap-2 px-3 py-2 rounded-lg transition-colors dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-red-400 text-gray-400 hover:bg-white hover:text-red-500 hover:shadow-sm">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
       </aside>
     </>
@@ -539,7 +579,7 @@ function Footer({ tasks, onClearCompleted }) {
 }
 
 // ── App ───────────────────────────────────────────────────────────
-export default function App() {
+function TaskApp({ user, onLogout }) {
   const [tasks, setTasks] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
@@ -555,7 +595,7 @@ export default function App() {
   async function fetchAll() {
     try {
       setLoading(true)
-      const [tr, cr] = await Promise.all([fetch(API), fetch(CAT_API)])
+      const [tr, cr] = await Promise.all([authFetch(API), authFetch(CAT_API)])
       if (!tr.ok || !cr.ok) throw new Error()
       const [td, cd] = await Promise.all([tr.json(), cr.json()])
       setTasks(td); setCategories(cd); setError(null)
@@ -565,7 +605,7 @@ export default function App() {
 
   async function addCategory(name, color) {
     try {
-      const res = await fetch(CAT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, color }) })
+      const res = await authFetch(CAT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, color }) })
       if (!res.ok) throw new Error()
       const newCategory = await res.json()
       setCategories(prev => [...prev, newCategory])
@@ -576,14 +616,14 @@ export default function App() {
     setCategories(prev => prev.filter(c => c.id !== id))
     setTasks(prev => prev.map(t => t.category_id === id ? { ...t, category_id: null } : t))
     try {
-      const res = await fetch(CAT_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+      const res = await authFetch(CAT_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
 
   async function addTask(text, dueDate, category_id) {
     try {
-      const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, due_date: dueDate || null, category_id: category_id || null }) })
+      const res = await authFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, due_date: dueDate || null, category_id: category_id || null }) })
       if (!res.ok) throw new Error()
       const newTask = await res.json()
       setTasks(prev => [newTask, ...prev])
@@ -593,7 +633,7 @@ export default function App() {
   async function toggleTask(id, completed) {
     setTasks(prev => prev.map(t => t.id === id ? { ...t, completed } : t))
     try {
-      const res = await fetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, completed }) })
+      const res = await authFetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, completed }) })
       if (!res.ok) throw new Error()
     } catch { setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: !completed } : t)) }
   }
@@ -601,7 +641,7 @@ export default function App() {
   async function deleteTask(id) {
     setTasks(prev => prev.filter(t => t.id !== id))
     try {
-      const res = await fetch(API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+      const res = await authFetch(API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -609,7 +649,7 @@ export default function App() {
   async function editTask(id, text) {
     setTasks(prev => prev.map(t => t.id === id ? { ...t, text } : t))
     try {
-      const res = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) })
+      const res = await authFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -617,7 +657,7 @@ export default function App() {
   async function setDueDate(id, due_date) {
     setTasks(prev => prev.map(t => t.id === id ? { ...t, due_date } : t))
     try {
-      const res = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, due_date }) })
+      const res = await authFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, due_date }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -625,7 +665,7 @@ export default function App() {
   async function setCategory(id, category_id) {
     setTasks(prev => prev.map(t => t.id === id ? { ...t, category_id } : t))
     try {
-      const res = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, category_id }) })
+      const res = await authFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, category_id }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -633,7 +673,7 @@ export default function App() {
   async function reorderTasks(reordered) {
     setTasks(reordered)
     try {
-      const res = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderedIds: reordered.map(t => t.id) }) })
+      const res = await authFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderedIds: reordered.map(t => t.id) }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -641,7 +681,7 @@ export default function App() {
   async function clearCompleted() {
     setTasks(prev => prev.filter(t => !t.completed))
     try {
-      const res = await fetch(API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearCompleted: true }) })
+      const res = await authFetch(API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearCompleted: true }) })
       if (!res.ok) throw new Error()
     } catch { fetchAll() }
   }
@@ -687,6 +727,7 @@ export default function App() {
         counts={counts} categories={categories} tasks={tasks}
         onOpenCatMgr={() => setShowCatMgr(true)}
         isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)}
+        user={user} onLogout={onLogout}
       />
 
       {/* ── Main ── */}
@@ -747,4 +788,192 @@ export default function App() {
       )}
     </div>
   )
+}
+// ── Auth Screen ────────────────────────────────────────────────
+function AuthScreen({ onAuth }) {
+  const [mode, setMode] = useState('login') // 'login' | 'register'
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const body = mode === 'register'
+        ? { name, email, password }
+        : { email, password }
+      const res = await fetch(`${AUTH_API}?action=${mode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Something went wrong')
+      localStorage.setItem('stm_token', data.token)
+      onAuth(data.user)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function switchMode() {
+    setMode(m => m === 'login' ? 'register' : 'login')
+    setError('')
+    setName('')
+    setEmail('')
+    setPassword('')
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4 transition-colors dark:bg-gray-900 bg-gray-50">
+      <div className="w-full max-w-sm">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <span className="inline-block text-xs font-medium tracking-widest uppercase mb-3
+            dark:text-gray-500 dark:bg-gray-800 dark:border-gray-700
+            text-gray-400 bg-white border border-gray-200 rounded-full px-3 py-1">
+            Task Manager
+          </span>
+          <h1 className="text-2xl font-semibold tracking-tight dark:text-white text-gray-900">
+            Smart Task Manager
+          </h1>
+          <p className="text-sm mt-1 dark:text-gray-500 text-gray-400">
+            {mode === 'login' ? 'Sign in to your account' : 'Create a new account'}
+          </p>
+        </div>
+
+        {/* Form card */}
+        <div className="border rounded-2xl overflow-hidden shadow-sm dark:bg-gray-800 dark:border-gray-700 bg-white border-gray-200">
+          <div className="p-6">
+            {error && (
+              <div className="mb-4 text-xs text-red-500 bg-red-50 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800/40 border border-red-200 rounded-lg px-3 py-2.5 text-center">
+                {error}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {mode === 'register' && (
+                <div>
+                  <label className="block text-xs font-medium mb-1.5 dark:text-gray-400 text-gray-600">
+                    Full name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Jane Smith"
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleSubmit(e)}
+                    className="w-full text-sm rounded-lg px-3 py-2.5 outline-none border transition-colors
+                      dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-500 dark:focus:border-gray-400
+                      bg-gray-50 border-gray-200 text-gray-900 placeholder-gray-300 focus:border-gray-400"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium mb-1.5 dark:text-gray-400 text-gray-600">
+                  Email address
+                </label>
+                <input
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleSubmit(e)}
+                  className="w-full text-sm rounded-lg px-3 py-2.5 outline-none border transition-colors
+                    dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-500 dark:focus:border-gray-400
+                    bg-gray-50 border-gray-200 text-gray-900 placeholder-gray-300 focus:border-gray-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1.5 dark:text-gray-400 text-gray-600">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  placeholder={mode === 'register' ? 'At least 6 characters' : '••••••••'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleSubmit(e)}
+                  className="w-full text-sm rounded-lg px-3 py-2.5 outline-none border transition-colors
+                    dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-500 dark:focus:border-gray-400
+                    bg-gray-50 border-gray-200 text-gray-900 placeholder-gray-300 focus:border-gray-400"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={handleSubmit}
+              disabled={loading}
+              className="w-full mt-5 text-sm font-medium rounded-lg px-4 py-2.5 transition-all active:scale-95 disabled:opacity-50
+                dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200
+                bg-gray-900 text-white hover:bg-gray-700"
+            >
+              {loading
+                ? (mode === 'login' ? 'Signing in...' : 'Creating account...')
+                : (mode === 'login' ? 'Sign in' : 'Create account')}
+            </button>
+          </div>
+
+          {/* Switch mode footer */}
+          <div className="px-6 py-4 border-t dark:border-gray-700 dark:bg-gray-800/50 bg-gray-50 border-gray-100 text-center">
+            <span className="text-xs dark:text-gray-500 text-gray-400">
+              {mode === 'login' ? "Don't have an account?" : 'Already have an account?'}
+            </span>
+            <button
+              onClick={switchMode}
+              className="ml-1.5 text-xs font-medium dark:text-gray-300 dark:hover:text-white text-gray-700 hover:text-gray-900 underline underline-offset-2 transition-colors"
+            >
+              {mode === 'login' ? 'Sign up' : 'Sign in'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Root App with Auth gate ────────────────────────────────────
+export default function App() {
+  const [user, setUser] = useState(null)
+  const [authChecked, setAuthChecked] = useState(false)
+
+  // On mount: verify stored token
+  useEffect(() => {
+    const token = localStorage.getItem('stm_token')
+    if (!token) { setAuthChecked(true); return }
+    fetch(AUTH_API, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.user) setUser(data.user)
+        else localStorage.removeItem('stm_token')
+      })
+      .catch(() => localStorage.removeItem('stm_token'))
+      .finally(() => setAuthChecked(true))
+  }, [])
+
+  function handleAuth(userData) { setUser(userData) }
+
+  function handleLogout() {
+    localStorage.removeItem('stm_token')
+    setUser(null)
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center dark:bg-gray-900 bg-gray-50">
+        <div className="text-sm dark:text-gray-600 text-gray-300">Loading...</div>
+      </div>
+    )
+  }
+
+  if (!user) return <AuthScreen onAuth={handleAuth} />
+  return <TaskApp user={user} onLogout={handleLogout} />
 }
