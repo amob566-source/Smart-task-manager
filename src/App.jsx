@@ -433,24 +433,27 @@ function TaskItem({ task, categories, onToggle, onDelete, onEdit, onSetDueDate, 
         }
         {!editing && (
           <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-            <span className="text-[11px] font-mono w-[44px] text-right dark:text-gray-600 text-gray-300">{fmtTime(task.created_at)}</span>
-            <button onClick={() => { setShowCatPicker(s => !s); setShowDatePicker(false) }}
-              disabled={task.completed}
-              className={`w-6 h-6 rounded flex items-center justify-center transition-all ${task.completed ? 'invisible' : showCatPicker || task.category_id ? 'opacity-100 dark:text-blue-400 text-blue-400' : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:text-blue-400 text-gray-300 hover:text-blue-400'}`}
-              title={task.category_id ? 'Change category' : 'Set category'}>
-              <TagIcon />
-            </button>
-            <button onClick={() => { setShowDatePicker(s => !s); setShowCatPicker(false) }}
-              disabled={task.completed}
-              className={`w-6 h-6 rounded flex items-center justify-center transition-all ${task.completed ? 'invisible' : showDatePicker || task.due_date ? 'opacity-100 dark:text-blue-400 text-blue-400' : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:text-blue-400 text-gray-300 hover:text-blue-400'}`}
-              title={task.due_date ? 'Change due date' : 'Set due date'}>
-              <CalendarIcon />
-            </button>
+
+            {!task.completed && (
+              <button onClick={() => { setShowCatPicker(s => !s); setShowDatePicker(false) }}
+                className={`w-6 h-6 rounded flex items-center justify-center transition-all ${showCatPicker || task.category_id ? 'opacity-100 dark:text-blue-400 text-blue-400' : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:text-blue-400 text-gray-300 hover:text-blue-400'}`}
+                title={task.category_id ? 'Change category' : 'Set category'}>
+                <TagIcon />
+              </button>
+            )}
+            {!task.completed && (
+              <button onClick={() => { setShowDatePicker(s => !s); setShowCatPicker(false) }}
+                className={`w-6 h-6 rounded flex items-center justify-center transition-all ${showDatePicker || task.due_date ? 'opacity-100 dark:text-blue-400 text-blue-400' : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:text-blue-400 text-gray-300 hover:text-blue-400'}`}
+                title={task.due_date ? 'Change due date' : 'Set due date'}>
+                <CalendarIcon />
+              </button>
+            )}
             <button onClick={handleStartEdit} disabled={task.completed}
               className={`w-6 h-6 rounded flex items-center justify-center transition-all ${task.completed ? 'invisible' : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:bg-blue-900/40 dark:hover:text-blue-400 text-gray-300 hover:bg-blue-50 hover:text-blue-400'}`}
               title="Edit task">
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 1.5l2 2-6 6H2.5v-2l6-6z" /></svg>
             </button>
+            <span className="text-[11px] font-mono w-[44px] text-right dark:text-gray-600 text-gray-300">{fmtTime(task.created_at)}</span>
             <button onClick={() => onDelete(task.id)}
               className="w-6 h-6 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all dark:text-gray-600 dark:hover:bg-red-900/40 dark:hover:text-red-400 text-gray-300 hover:bg-red-50 hover:text-red-400"
               title="Delete task">
