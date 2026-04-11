@@ -3,6 +3,8 @@ import {
   DndContext,
   closestCenter,
   PointerSensor,
+  TouchSensor,
+  KeyboardSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
@@ -11,6 +13,7 @@ import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
+  sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 
@@ -220,6 +223,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit }) {
     if (e.key === 'Escape') handleCancel()
   }
 
+  const isDark = document.documentElement.classList.contains('dark')
+
   return (
     <div
       ref={setNodeRef}
@@ -229,11 +234,12 @@ function TaskItem({ task, onToggle, onDelete, onEdit }) {
         border-gray-100 hover:bg-gray-50
         ${isDragging ? 'dark:bg-gray-700 bg-white shadow-lg rounded-xl' : ''}`}
     >
-      {/* Drag handle */}
+      {/* Drag handle — always visible on mobile, hover-only on desktop */}
       <button
         {...attributes}
         {...listeners}
-        className="flex-shrink-0 cursor-grab active:cursor-grabbing p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity
+        className="flex-shrink-0 cursor-grab active:cursor-grabbing p-1 rounded transition-opacity touch-none
+          opacity-100 sm:opacity-0 sm:group-hover:opacity-100
           dark:text-gray-600 dark:hover:text-gray-400
           text-gray-300 hover:text-gray-500"
         title="Drag to reorder"
@@ -252,7 +258,7 @@ function TaskItem({ task, onToggle, onDelete, onEdit }) {
       >
         {task.completed && (
           <svg width="9" height="9" viewBox="0 0 9 9" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-            stroke={task.completed ? (document.documentElement.classList.contains('dark') ? '#111' : 'white') : 'none'}>
+            stroke={isDark ? '#111' : 'white'}>
             <polyline points="1.5,4.5 3.5,6.5 7.5,2.5" />
           </svg>
         )}
@@ -283,27 +289,31 @@ function TaskItem({ task, onToggle, onDelete, onEdit }) {
         </span>
       )}
 
-      {/* Buttons — hidden while editing */}
+      {/* Right-side fixed slot: timestamp + edit + delete — always same width */}
       {!editing && (
-        <>
-          <span className="text-[11px] font-mono flex-shrink-0 dark:text-gray-600 text-gray-300">
+        <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
+          {/* Timestamp — always present, fixed width */}
+          <span className="text-[11px] font-mono w-[44px] text-right dark:text-gray-600 text-gray-300">
             {fmtTime(task.created_at)}
           </span>
 
-          {!task.completed && (
-            <button
-              onClick={handleStartEdit}
-              className="w-6 h-6 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all
-                dark:text-gray-600 dark:hover:bg-blue-900/40 dark:hover:text-blue-400
-                text-gray-300 hover:bg-blue-50 hover:text-blue-400"
-              title="Edit task"
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M8.5 1.5l2 2-6 6H2.5v-2l6-6z" />
-              </svg>
-            </button>
-          )}
+          {/* Edit button — visible slot always, but invisible when completed */}
+          <button
+            onClick={handleStartEdit}
+            disabled={task.completed}
+            className={`w-6 h-6 rounded flex items-center justify-center transition-all
+              ${task.completed
+                ? 'invisible'
+                : 'opacity-0 group-hover:opacity-100 dark:text-gray-600 dark:hover:bg-blue-900/40 dark:hover:text-blue-400 text-gray-300 hover:bg-blue-50 hover:text-blue-400'
+              }`}
+            title="Edit task"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8.5 1.5l2 2-6 6H2.5v-2l6-6z" />
+            </svg>
+          </button>
 
+          {/* Delete button — always present */}
           <button
             onClick={() => onDelete(task.id)}
             className="w-6 h-6 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all
@@ -316,12 +326,12 @@ function TaskItem({ task, onToggle, onDelete, onEdit }) {
               <line x1="10" y1="2" x2="2" y2="10" />
             </svg>
           </button>
-        </>
+        </div>
       )}
 
       {/* Save / Cancel while editing */}
       {editing && (
-        <div className="flex gap-1 flex-shrink-0">
+        <div className="flex gap-1 flex-shrink-0 ml-auto">
           <button
             onMouseDown={e => { e.preventDefault(); handleSave() }}
             className="text-[11px] font-medium px-2 py-0.5 rounded transition-colors
@@ -349,6 +359,15 @@ function TaskList({ tasks, onToggle, onDelete, onEdit, onReorder, loading }) {
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 5 },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 200,       // hold for 200ms before drag starts
+        tolerance: 8,     // allow 8px movement before cancelling
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
@@ -501,7 +520,7 @@ export default function App() {
   }
 
   async function reorderTasks(reordered) {
-    setTasks(reordered) // optimistic update
+    setTasks(reordered)
     try {
       const res = await fetch(API, {
         method: 'PUT',
@@ -524,7 +543,6 @@ export default function App() {
     } catch { fetchTasks() }
   }
 
-  // When filtering, only filter the view — drag-and-drop works on full list
   const filtered = tasks.filter(t => {
     if (filter === 'active') return !t.completed
     if (filter === 'completed') return t.completed
@@ -565,7 +583,7 @@ export default function App() {
         </div>
 
         <p className="text-center text-xs mt-4 dark:text-gray-700 text-gray-300">
-          Drag tasks to reorder · Double-click to edit
+          Hold & drag to reorder · Double-click to edit
         </p>
       </div>
     </div>
