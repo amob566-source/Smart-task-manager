@@ -73,8 +73,8 @@ function FilterBar({ filter, setFilter, counts }) {
           key={f.key}
           onClick={() => setFilter(f.key)}
           className={`text-xs font-medium px-3 py-1.5 rounded-full transition-all ${filter === f.key
-              ? 'bg-white border border-gray-200 text-gray-900 shadow-sm'
-              : 'text-gray-400 hover:text-gray-700'
+            ? 'bg-white border border-gray-200 text-gray-900 shadow-sm'
+            : 'text-gray-400 hover:text-gray-700'
             }`}
         >
           {f.label}
@@ -84,14 +84,46 @@ function FilterBar({ filter, setFilter, counts }) {
   )
 }
 
-function TaskItem({ task, onToggle, onDelete }) {
+function TaskItem({ task, onToggle, onDelete, onEdit }) {
+  const [editing, setEditing] = useState(false)
+  const [editText, setEditText] = useState(task.text)
+  const editRef = useRef(null)
+
+  useEffect(() => {
+    if (editing) editRef.current?.focus()
+  }, [editing])
+
+  function handleStartEdit() {
+    if (task.completed) return
+    setEditText(task.text)
+    setEditing(true)
+  }
+
+  function handleSave() {
+    const trimmed = editText.trim()
+    if (!trimmed) return handleCancel()
+    if (trimmed !== task.text) onEdit(task.id, trimmed)
+    setEditing(false)
+  }
+
+  function handleCancel() {
+    setEditText(task.text)
+    setEditing(false)
+  }
+
+  function handleKeyDown(e) {
+    if (e.key === 'Enter') handleSave()
+    if (e.key === 'Escape') handleCancel()
+  }
+
   return (
     <div className="group flex items-center gap-3 px-4 py-3 border-b border-gray-100 last:border-none hover:bg-gray-50 transition-colors">
+      {/* Checkbox */}
       <button
         onClick={() => onToggle(task.id, !task.completed)}
         className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${task.completed
-            ? 'bg-gray-900 border-gray-900'
-            : 'border-gray-300 hover:border-gray-500'
+          ? 'bg-gray-900 border-gray-900'
+          : 'border-gray-300 hover:border-gray-500'
           }`}
       >
         {task.completed && (
@@ -101,29 +133,85 @@ function TaskItem({ task, onToggle, onDelete }) {
         )}
       </button>
 
-      <span className={`flex-1 text-sm leading-snug transition-all ${task.completed ? 'line-through text-gray-300' : 'text-gray-800'
-        }`}>
-        {task.text}
-      </span>
+      {/* Task text or edit input */}
+      {editing ? (
+        <input
+          ref={editRef}
+          value={editText}
+          onChange={e => setEditText(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onBlur={handleSave}
+          className="flex-1 text-sm bg-white border border-gray-300 rounded-md px-2 py-0.5 text-gray-900 outline-none focus:border-gray-500 transition-colors"
+        />
+      ) : (
+        <span
+          onDoubleClick={handleStartEdit}
+          title={task.completed ? '' : 'Double-click to edit'}
+          className={`flex-1 text-sm leading-snug transition-all select-none ${task.completed
+            ? 'line-through text-gray-300 cursor-default'
+            : 'text-gray-800 cursor-text'
+            }`}
+        >
+          {task.text}
+        </span>
+      )}
 
-      <span className="text-[11px] text-gray-300 font-mono flex-shrink-0">
-        {fmtTime(task.created_at)}
-      </span>
+      {/* Action buttons — hidden while editing */}
+      {!editing && (
+        <>
+          <span className="text-[11px] text-gray-300 font-mono flex-shrink-0">
+            {fmtTime(task.created_at)}
+          </span>
 
-      <button
-        onClick={() => onDelete(task.id)}
-        className="w-6 h-6 rounded flex items-center justify-center text-gray-300 opacity-0 group-hover:opacity-100 hover:bg-red-50 hover:text-red-400 transition-all"
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-          <line x1="2" y1="2" x2="10" y2="10" />
-          <line x1="10" y1="2" x2="2" y2="10" />
-        </svg>
-      </button>
+          {/* Edit button */}
+          {!task.completed && (
+            <button
+              onClick={handleStartEdit}
+              className="w-6 h-6 rounded flex items-center justify-center text-gray-300 opacity-0 group-hover:opacity-100 hover:bg-blue-50 hover:text-blue-400 transition-all"
+              title="Edit task"
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8.5 1.5l2 2-6 6H2.5v-2l6-6z" />
+              </svg>
+            </button>
+          )}
+
+          {/* Delete button */}
+          <button
+            onClick={() => onDelete(task.id)}
+            className="w-6 h-6 rounded flex items-center justify-center text-gray-300 opacity-0 group-hover:opacity-100 hover:bg-red-50 hover:text-red-400 transition-all"
+            title="Delete task"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <line x1="2" y1="2" x2="10" y2="10" />
+              <line x1="10" y1="2" x2="2" y2="10" />
+            </svg>
+          </button>
+        </>
+      )}
+
+      {/* Save / Cancel buttons while editing */}
+      {editing && (
+        <div className="flex gap-1 flex-shrink-0">
+          <button
+            onMouseDown={e => { e.preventDefault(); handleSave() }}
+            className="text-[11px] font-medium px-2 py-0.5 rounded bg-gray-900 text-white hover:bg-gray-700 transition-colors"
+          >
+            Save
+          </button>
+          <button
+            onMouseDown={e => { e.preventDefault(); handleCancel() }}
+            className="text-[11px] font-medium px-2 py-0.5 rounded border border-gray-200 text-gray-400 hover:text-gray-600 transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
     </div>
   )
 }
 
-function TaskList({ tasks, onToggle, onDelete, loading }) {
+function TaskList({ tasks, onToggle, onDelete, onEdit, loading }) {
   if (loading) {
     return <div className="text-center py-16 text-gray-300 text-sm">Loading tasks...</div>
   }
@@ -133,7 +221,7 @@ function TaskList({ tasks, onToggle, onDelete, loading }) {
   return (
     <div>
       {tasks.map(t => (
-        <TaskItem key={t.id} task={t} onToggle={onToggle} onDelete={onDelete} />
+        <TaskItem key={t.id} task={t} onToggle={onToggle} onDelete={onDelete} onEdit={onEdit} />
       ))}
     </div>
   )
@@ -220,6 +308,18 @@ export default function App() {
     } catch { fetchTasks() }
   }
 
+  async function editTask(id, text) {
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, text } : t))
+    try {
+      const res = await fetch(API, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, text })
+      })
+      if (!res.ok) throw new Error('Failed to edit')
+    } catch { fetchTasks() }
+  }
+
   async function clearCompleted() {
     setTasks(prev => prev.filter(t => !t.completed))
     try {
@@ -256,7 +356,7 @@ export default function App() {
         <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
           <TaskInput onAdd={addTask} loading={loading} />
           <FilterBar filter={filter} setFilter={setFilter} counts={counts} />
-          <TaskList tasks={filtered} onToggle={toggleTask} onDelete={deleteTask} loading={loading} />
+          <TaskList tasks={filtered} onToggle={toggleTask} onDelete={deleteTask} onEdit={editTask} loading={loading} />
           <Footer tasks={tasks} onClearCompleted={clearCompleted} />
         </div>
       </div>

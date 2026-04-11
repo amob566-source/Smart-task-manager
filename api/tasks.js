@@ -21,7 +21,7 @@ async function initDB() {
 export default async function handler(req, res) {
     // Allow CORS
     res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 
     if (req.method === 'OPTIONS') return res.status(200).end()
@@ -56,6 +56,19 @@ export default async function handler(req, res) {
             const result = await pool.query(
                 'UPDATE tasks SET completed = $1 WHERE id = $2 RETURNING *',
                 [completed, id]
+            )
+            return res.status(200).json(result.rows[0])
+        }
+
+        // PUT — edit task text
+        if (req.method === 'PUT') {
+            const { id, text } = req.body
+            if (!text || !text.trim()) {
+                return res.status(400).json({ error: 'Task text is required' })
+            }
+            const result = await pool.query(
+                'UPDATE tasks SET text = $1 WHERE id = $2 RETURNING *',
+                [text.trim(), id]
             )
             return res.status(200).json(result.rows[0])
         }
