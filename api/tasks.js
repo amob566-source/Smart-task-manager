@@ -6,20 +6,23 @@ const pool = new Pool({
     ssl: { rejectUnauthorized: false }
 })
 
-// Create table if it doesn't exist
 async function initDB() {
     await pool.query(`
     CREATE TABLE IF NOT EXISTS tasks (
       id SERIAL PRIMARY KEY,
       text TEXT NOT NULL,
       completed BOOLEAN DEFAULT FALSE,
-      created_at TIMESTAMP DEFAULT NOW()
+      created_at TIMESTAMP DEFAULT NOW(),
+      sort_order INTEGER DEFAULT 0
     )
+  `)
+    // Add sort_order column if it doesn't exist (for existing databases)
+    await pool.query(`
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0
   `)
 }
 
 export default async function handler(req, res) {
-    // Allow CORS
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -29,22 +32,23 @@ export default async function handler(req, res) {
     try {
         await initDB()
 
-        // GET — fetch all tasks
+        // GET — fetch all tasks ordered by sort_order
         if (req.method === 'GET') {
             const result = await pool.query(
-                'SELECT * FROM tasks ORDER BY created_at DESC'
+                'SELECT * FROM tasks ORDER BY sort_order ASC, created_at DESC'
             )
             return res.status(200).json(result.rows)
         }
 
-        // POST — create a new task
+        // POST — create a new task (put it at the top, sort_order = 0, shift others)
         if (req.method === 'POST') {
             const { text } = req.body
             if (!text || !text.trim()) {
                 return res.status(400).json({ error: 'Task text is required' })
             }
+            await pool.query('UPDATE tasks SET sort_order = sort_order + 1')
             const result = await pool.query(
-                'INSERT INTO tasks (text) VALUES ($1) RETURNING *',
+                'INSERT INTO tasks (text, sort_order) VALUES ($1, 0) RETURNING *',
                 [text.trim()]
             )
             return res.status(201).json(result.rows[0])
@@ -60,9 +64,21 @@ export default async function handler(req, res) {
             return res.status(200).json(result.rows[0])
         }
 
-        // PUT — edit task text
+        // PUT — edit task text OR update sort order for all tasks
         if (req.method === 'PUT') {
-            const { id, text } = req.body
+            const { id, text, orderedIds } = req.body
+
+            // Reorder: bulk update sort_order
+            if (orderedIds && Array.isArray(orderedIds)) {
+                await Promise.all(
+                    orderedIds.map((taskId, index) =>
+                        pool.query('UPDATE tasks SET sort_order = $1 WHERE id = $2', [index, taskId])
+                    )
+                )
+                return res.status(200).json({ message: 'Order updated' })
+            }
+
+            // Edit text
             if (!text || !text.trim()) {
                 return res.status(400).json({ error: 'Task text is required' })
             }
