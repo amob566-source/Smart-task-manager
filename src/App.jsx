@@ -267,8 +267,8 @@ function FilterBar({ filter, setFilter, counts }) {
           key={f.key}
           onClick={() => setFilter(f.key)}
           className={`text-xs font-medium px-3 py-1.5 rounded-full transition-all ${filter === f.key
-              ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border border-gray-200 text-gray-900 shadow-sm'
-              : 'dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
+            ? 'dark:bg-gray-700 dark:border-gray-600 dark:text-white bg-white border border-gray-200 text-gray-900 shadow-sm'
+            : 'dark:text-gray-500 dark:hover:text-gray-300 text-gray-400 hover:text-gray-700'
             }`}
         >
           {f.label}
@@ -344,8 +344,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
         <button
           onClick={() => onToggle(task.id, !task.completed)}
           className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${task.completed
-              ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
-              : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
+            ? 'bg-gray-900 border-gray-900 dark:bg-white dark:border-white'
+            : 'border-gray-300 hover:border-gray-500 dark:border-gray-600 dark:hover:border-gray-400'
             }`}
         >
           {task.completed && (
@@ -372,8 +372,8 @@ function TaskItem({ task, onToggle, onDelete, onEdit, onSetDueDate }) {
             onDoubleClick={handleStartEdit}
             title={task.completed ? '' : 'Double-click to edit'}
             className={`flex-1 text-sm leading-snug transition-all select-none ${task.completed
-                ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
-                : 'dark:text-gray-200 text-gray-800 cursor-text'
+              ? 'line-through dark:text-gray-600 text-gray-300 cursor-default'
+              : 'dark:text-gray-200 text-gray-800 cursor-text'
               }`}
           >
             {task.text}
@@ -584,7 +584,8 @@ export default function App() {
         body: JSON.stringify({ text, due_date: dueDate })
       })
       if (!res.ok) throw new Error('Failed to add')
-      setTasks(prev => [await res.json(), ...prev])
+      const newTask = await res.json()
+      setTasks(prev => [newTask, ...prev])
     } catch { setError('Could not add task.') }
   }
 
