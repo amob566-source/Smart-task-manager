@@ -13,13 +13,13 @@ async function initDB() {
       text TEXT NOT NULL,
       completed BOOLEAN DEFAULT FALSE,
       created_at TIMESTAMP DEFAULT NOW(),
-      sort_order INTEGER DEFAULT 0
+      sort_order INTEGER DEFAULT 0,
+      due_date DATE DEFAULT NULL
     )
   `)
-    // Add sort_order column if it doesn't exist (for existing databases)
-    await pool.query(`
-    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0
-  `)
+    // Add columns if upgrading from older schema
+    await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0`)
+    await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date DATE DEFAULT NULL`)
 }
 
 export default async function handler(req, res) {
@@ -32,7 +32,7 @@ export default async function handler(req, res) {
     try {
         await initDB()
 
-        // GET — fetch all tasks ordered by sort_order
+        // GET — fetch all tasks
         if (req.method === 'GET') {
             const result = await pool.query(
                 'SELECT * FROM tasks ORDER BY sort_order ASC, created_at DESC'
@@ -40,16 +40,16 @@ export default async function handler(req, res) {
             return res.status(200).json(result.rows)
         }
 
-        // POST — create a new task (put it at the top, sort_order = 0, shift others)
+        // POST — create a new task
         if (req.method === 'POST') {
-            const { text } = req.body
+            const { text, due_date } = req.body
             if (!text || !text.trim()) {
                 return res.status(400).json({ error: 'Task text is required' })
             }
             await pool.query('UPDATE tasks SET sort_order = sort_order + 1')
             const result = await pool.query(
-                'INSERT INTO tasks (text, sort_order) VALUES ($1, 0) RETURNING *',
-                [text.trim()]
+                'INSERT INTO tasks (text, sort_order, due_date) VALUES ($1, 0, $2) RETURNING *',
+                [text.trim(), due_date || null]
             )
             return res.status(201).json(result.rows[0])
         }
@@ -64,11 +64,11 @@ export default async function handler(req, res) {
             return res.status(200).json(result.rows[0])
         }
 
-        // PUT — edit task text OR update sort order for all tasks
+        // PUT — edit text, set due date, or reorder
         if (req.method === 'PUT') {
-            const { id, text, orderedIds } = req.body
+            const { id, text, due_date, orderedIds } = req.body
 
-            // Reorder: bulk update sort_order
+            // Bulk reorder
             if (orderedIds && Array.isArray(orderedIds)) {
                 await Promise.all(
                     orderedIds.map((taskId, index) =>
@@ -78,31 +78,39 @@ export default async function handler(req, res) {
                 return res.status(200).json({ message: 'Order updated' })
             }
 
-            // Edit text
-            if (!text || !text.trim()) {
-                return res.status(400).json({ error: 'Task text is required' })
+            // Set / clear due date
+            if ('due_date' in req.body && !text) {
+                const result = await pool.query(
+                    'UPDATE tasks SET due_date = $1 WHERE id = $2 RETURNING *',
+                    [due_date || null, id]
+                )
+                return res.status(200).json(result.rows[0])
             }
-            const result = await pool.query(
-                'UPDATE tasks SET text = $1 WHERE id = $2 RETURNING *',
-                [text.trim(), id]
-            )
-            return res.status(200).json(result.rows[0])
+
+            // Edit text
+            if (text) {
+                if (!text.trim()) return res.status(400).json({ error: 'Task text is required' })
+                const result = await pool.query(
+                    'UPDATE tasks SET text = $1 WHERE id = $2 RETURNING *',
+                    [text.trim(), id]
+                )
+                return res.status(200).json(result.rows[0])
+            }
+
+            return res.status(400).json({ error: 'Nothing to update' })
         }
 
         // DELETE — delete one task or all completed
         if (req.method === 'DELETE') {
             const { id, clearCompleted } = req.body
-
             if (clearCompleted) {
                 await pool.query('DELETE FROM tasks WHERE completed = TRUE')
                 return res.status(200).json({ message: 'Cleared completed tasks' })
             }
-
             if (id) {
                 await pool.query('DELETE FROM tasks WHERE id = $1', [id])
                 return res.status(200).json({ message: 'Task deleted' })
             }
-
             return res.status(400).json({ error: 'No id or clearCompleted provided' })
         }
 
